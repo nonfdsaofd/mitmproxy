@@ -559,6 +559,7 @@ class HttpStream(layer.Layer):
         )
         if err:
             yield from self.handle_protocol_error(ResponseProtocolError(self.stream_id, err))
+            yield commands.CloseConnection(self.context.client)
             return False
         else:
             self.context.server = self.flow.server_conn = connection
