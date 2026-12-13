@@ -997,8 +997,7 @@ class HttpLayer(layer.Layer):
                 if isinstance(event, events.ConnectionClosed):
                     # The peer has closed it - let's close it too!
                     yield commands.CloseConnection(event.connection)
-                elif isinstance(event, (events.DataReceived, QuicStreamEvent)):
-                    # The peer has sent data or another connection activity occurred.
+                elif isinstance(event, (events.DataReceived, QuicStreamEvent)):                    # The peer has sent data or another connection activity occurred.
                     # This can happen with HTTP/2 servers that already send a settings frame.
                     child_layer: HttpConnection
                     if is_h3_alpn(self.context.server.alpn):
@@ -1186,6 +1185,12 @@ class HttpLayer(layer.Layer):
                 for cmd in waiting[1:]:
                     yield from self.get_connection(cmd, reuse=False)
                 break
+
+        # Don't retain failed socket connections in the per-client pool. Errors
+        # that should be cached (for example, TLS verification failures) remain
+        # on connection.error and are deliberately kept.
+        if command.err and command.connection.error is None:
+            self.connections.pop(command.connection, None)
 
 
 class HttpClient(layer.Layer):
