@@ -350,8 +350,8 @@ def test_retry_after_upstream_connection_failure(tctx):
         >> reply()
         << OpenConnection(server2)
         >> reply(None)
-        << SendData(server2, b"GET / HTTP/1.1\\r\\nHost: example.com\\r\\n\\r\\n")
-        >> DataReceived(server2, b"HTTP/1.1 204 No Content\\r\\n\\r\\n")
+        << SendData(server2, b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
+        >> DataReceived(server2, b"HTTP/1.1 204 No Content\r\n\r\n")
         << http.HttpResponseHeadersHook(flow2)
         << CloseConnection(server2)
         >> reply(to=-2)
@@ -1060,7 +1060,8 @@ def test_stream_concurrent_get_connection(tctx):
         >> reply(None, to=o, side_effect=make_h2)
         << SendData(server, data)
     )
-    frames = decode_frames(data())    assert [type(x) for x in frames] == [
+    frames = decode_frames(data())
+    assert [type(x) for x in frames] == [
         hyperframe.frame.SettingsFrame,
         hyperframe.frame.WindowUpdateFrame,
         hyperframe.frame.HeadersFrame,
