@@ -247,6 +247,66 @@ def test_upstream_error(tctx):
     assert b"server &lt;&gt; error" in d.data
 
 
+def test_retry_after_upstream_connection_failure(tctx):
+    """A transient upstream connect failure must not poison the HTTP/2 client connection."""
+    playbook, cff = start_h2_client(tctx)
+    flow1 = Placeholder(HTTPFlow)
+    flow2 = Placeholder(HTTPFlow)
+    server1 = Placeholder(Server)
+    server2 = Placeholder(Server)
+    err = Placeholder(bytes)
+
+    # The first request fails to connect to the upstream server.
+    assert (
+        playbook
+        >> DataReceived(
+            tctx.client,
+            cff.build_headers_frame(example_request_headers, flags=["END_STREAM"], stream_id=1).serialize(),
+        )
+        << http.HttpRequestHeadersHook(flow1)
+        >> reply()
+        << http.HttpRequestHook(flow1)
+        >> reply()
+        << OpenConnection(server1)
+        >> reply("Connection refused")
+        << http.HttpErrorHook(flow1)
+        >> reply()
+        << SendData(tctx.client, err)
+    )
+    err_frames = decode_frames(err())
+    assert any(
+        isinstance(frame, hyperframe.frame.DataFrame) and b"502 Bad Gateway" in frame.data
+        for frame in err_frames
+    )
+
+    # A later stream on the same HTTP/2 client connection retries the same
+    # destination instead of reusing the previous transient connection error.
+    success_response = Placeholder(bytes)
+    assert (
+        playbook
+        >> DataReceived(
+            tctx.client,
+            cff.build_headers_frame(example_request_headers, flags=["END_STREAM"], stream_id=3).serialize(),
+        )
+        << http.HttpRequestHeadersHook(flow2)
+        >> reply()
+        << http.HttpRequestHook(flow2)
+        >> reply()
+        << OpenConnection(server2)
+        >> reply(None)
+        << SendData(server2, b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
+        >> DataReceived(server2, b"HTTP/1.1 204 No Content\r\n\r\n")
+        << http.HttpResponseHeadersHook(flow2)
+        << CloseConnection(server2)
+        >> reply(to=-2)
+        << http.HttpResponseHook(flow2)
+        >> reply()
+        << SendData(tctx.client, success_response)
+    )
+    assert server1() != server2()
+    assert flow2().response.status_code == 204
+
+
 @pytest.mark.parametrize("stream", ["stream", ""])
 @pytest.mark.parametrize("when", ["request", "response"])
 @pytest.mark.parametrize("how", ["RST", "disconnect", "RST+disconnect"])

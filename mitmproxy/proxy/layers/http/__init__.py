@@ -559,7 +559,6 @@ class HttpStream(layer.Layer):
         )
         if err:
             yield from self.handle_protocol_error(ResponseProtocolError(self.stream_id, err))
-            yield commands.CloseConnection(self.context.client)
             return False
         else:
             self.context.server = self.flow.server_conn = connection
@@ -884,6 +883,12 @@ class HttpLayer(layer.Layer):
                 for cmd in waiting[1:]:
                     yield from self.get_connection(cmd, reuse=False)
                 break
+
+        # Transient connection-establishment failures must not poison the
+        # per-client connection pool. Persistent errors (for example TLS
+        # verification failures) remain cached on connection.error.
+        if command.err and command.connection.error is None:
+            self.connections.pop(command.connection, None)
 
 
 class HttpClient(layer.Layer):

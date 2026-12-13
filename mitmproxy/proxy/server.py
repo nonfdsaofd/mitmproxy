@@ -158,8 +158,9 @@ class ConnectionHandler(metaclass=abc.ABCMeta):
                 if not err:  # str(CancelledError()) returns empty string.
                     err = "connection cancelled"
                 self.log(f"error establishing server connection: {err}")
-                command.connection.error = err
                 self.server_event(events.OpenConnectionCompleted(command, err))
+                # The failed connection has no transport to keep around.
+                self.transports.pop(command.connection, None)
                 if isinstance(e, asyncio.CancelledError):
                     # From https://docs.python.org/3/library/asyncio-exceptions.html#asyncio.CancelledError:
                     # > In almost all situations the exception must be re-raised.
